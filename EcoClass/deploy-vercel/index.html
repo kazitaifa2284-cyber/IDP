@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EcoClass: Smart Energy Saver — Live IoT Dashboard</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- Emergency Alert Banner -->
+  <div id="emergencyBanner" class="emergency-banner hidden">
+    <div class="emergency-banner-inner">
+      <div class="emergency-title">
+        <span class="pulse-dot"></span>
+        <span>TEACHER EMERGENCY ALERT ACTIVE — BUZZER &amp; RED LED TRIGGERED</span>
+      </div>
+      <div class="emergency-actions">
+        <span id="emergencySinceText" class="emergency-since"></span>
+        <button id="btnResetEmergencyBanner" class="btn btn-white">Acknowledge &amp; Reset Alarm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">⚡</div>
+      <div>
+        <h1>EcoClass: Smart Energy Saver</h1>
+        <p class="subtitle">Raspberry Pi 4 IoT Classroom Automation • BAUET CSE-3200/4100 IDP</p>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <span id="modeBadge" class="badge badge-pi">LIVE CLOUD SIMULATOR</span>
+      <div class="mode-toggle">
+        <button id="btnAutoMode" class="toggle-btn active">Auto</button>
+        <button id="btnManualMode" class="toggle-btn">Manual</button>
+      </div>
+      <button id="btnEmergencyTrigger" class="btn btn-danger">Emergency Alert</button>
+      <button id="btnExportCsv" class="btn btn-outline">Export CSV</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Decision Status Bar -->
+    <section class="decision-bar">
+      <div class="decision-label">AUTOMATION ENGINE</div>
+      <div id="statusReason" class="decision-text">Initializing EcoClass controller...</div>
+      <div id="lastUpdated" class="decision-time">--:--:--</div>
+    </section>
+
+    <!-- Sensor Telemetry Grid -->
+    <section class="grid-4">
+      <!-- PIR Occupancy -->
+      <article class="card">
+        <div class="card-head">
+          <span class="card-title">Presence (PIR HC-SR501)</span>
+          <span class="pin-chip">GPIO 17</span>
+        </div>
+        <div id="occupancyState" class="kpi-value">VACANT</div>
+        <div class="debounce-row">
+          <span>3-Read Debounce:</span>
+          <div id="debounceDots" class="dots">
+            <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+          </div>
+          <span id="debounceText" class="muted">0/3</span>
+        </div>
+        <div class="sub-metric">
+          Auto-Shutdown: <strong id="shutdownTimer">Idle (All loads OFF)</strong>
+        </div>
+      </article>
+
+      <!-- LDR Daylight -->
+      <article class="card">
+        <div class="card-head">
+          <span class="card-title">Ambient Light (LDR Digital)</span>
+          <span class="pin-chip">GPIO 27</span>
+        </div>
+        <div id="daylightState" class="kpi-value">DAYLIGHT</div>
+        <div id="daylightSub" class="sub-metric">Natural daylight sufficient — Lights kept OFF</div>
+      </article>
+
+      <!-- DHT Temperature & Humidity -->
+      <article class="card">
+        <div class="card-head">
+          <span class="card-title">Climate (DHT11 / DHT22)</span>
+          <span class="pin-chip">GPIO 4</span>
+        </div>
+        <div class="kpi-row">
+          <span id="tempValue" class="kpi-value">26.0°C</span>
+          <span id="humValue" class="kpi-secondary">56% RH</span>
+        </div>
+        <div id="dhtHealth" class="sub-metric">Sensor OK • Cal Offset: 0.0°C</div>
+      </article>
+
+      <!-- MQ-135 Air Quality via ADS1115 -->
+      <article class="card">
+        <div class="card-head">
+          <span class="card-title">Air Quality (MQ-135 + ADS1115)</span>
+          <span class="pin-chip">I2C 0x48</span>
+        </div>
+        <div class="kpi-row">
+          <span id="aqiPpm" class="kpi-value">480 ppm</span>
+          <span id="aqiBadge" class="status-pill pill-good">Good</span>
+        </div>
+        <div id="mqVoltageInfo" class="sub-metric">ADC: 0.85V → MQ-135: 1.28V (10k/20k)</div>
+      </article>
+    </section>
+
+    <!-- Actuators + Energy Row -->
+    <section class="grid-2">
+      <!-- Actuators Card -->
+      <article class="card">
+        <div class="card-head">
+          <h2>Classroom Actuators &amp; Outputs</h2>
+          <span class="muted">Low-Voltage DC Demo / Optocoupler Relays</span>
+        </div>
+        <div class="actuator-grid">
+          <div id="actLight" class="actuator-tile">
+            <div class="actuator-icon light-icon">💡</div>
+            <div class="actuator-name">Classroom Light</div>
+            <div class="actuator-meta">Relay CH1 • GPIO 23</div>
+            <div id="actLightText" class="actuator-badge">OFF</div>
+          </div>
+
+          <div id="actFan" class="actuator-tile">
+            <div id="fanSpinner" class="actuator-icon fan-icon">🌀</div>
+            <div class="actuator-name">Main DC Fan (PWM)</div>
+            <div class="actuator-meta">PWM Driver • GPIO 18</div>
+            <div id="actFanText" class="actuator-badge">0% PWM</div>
+            <div class="pwm-bar"><div id="fanPwmFill" class="pwm-fill" style="width:0%"></div></div>
+          </div>
+
+          <div id="actExhaust" class="actuator-tile">
+            <div id="exhaustSpinner" class="actuator-icon fan-icon">💨</div>
+            <div class="actuator-name">Exhaust Fan</div>
+            <div class="actuator-meta">Relay CH2 • GPIO 24</div>
+            <div id="actExhaustText" class="actuator-badge">OFF</div>
+          </div>
+
+          <div id="actEmergency" class="actuator-tile">
+            <div class="actuator-icon alert-icon">🚨</div>
+            <div class="actuator-name">Buzzer &amp; Red LED</div>
+            <div class="actuator-meta">GPIO 26 / GPIO 16</div>
+            <div id="actEmergencyText" class="actuator-badge">IDLE</div>
+          </div>
+        </div>
+
+        <!-- Manual Override Controls -->
+        <div id="manualPanel" class="manual-panel hidden">
+          <div class="panel-divider">Manual Override Controls</div>
+          <div class="manual-controls-row">
+            <label class="switch-label">
+              <input type="checkbox" id="manualLight" />
+              <span>Light Relay</span>
+            </label>
+            <label class="switch-label">
+              <input type="checkbox" id="manualExhaust" />
+              <span>Exhaust Relay</span>
+            </label>
+            <div class="slider-group inline-slider">
+              <label>Main Fan PWM: <strong id="manualFanVal">0%</strong></label>
+              <input type="range" id="manualFan" min="0" max="100" step="5" value="0" />
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Energy Savings Card -->
+      <article class="card">
+        <div class="card-head">
+          <h2>Energy Optimization &amp; Savings</h2>
+          <button id="btnResetEnergy" class="btn-link">Reset Session</button>
+        </div>
+        <div class="energy-stats">
+          <div class="energy-box">
+            <span class="energy-label">Active Load</span>
+            <strong id="currentWatts" class="energy-num">0 W</strong>
+            <span class="energy-sub">Baseline: 275 W</span>
+          </div>
+          <div class="energy-box accent">
+            <span class="energy-label">Instant Savings</span>
+            <strong id="savingsPct" class="energy-num">100%</strong>
+            <span id="savedWatts" class="energy-sub">275 W saved</span>
+          </div>
+          <div class="energy-box">
+            <span class="energy-label">Session Saved</span>
+            <strong id="savedWh" class="energy-num">0.000 Wh</strong>
+            <span id="savedBdt" class="energy-sub">≈ ৳0.0000</span>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="telemetryChart" width="560" height="175"></canvas>
+          <div class="chart-legend">
+            <span><i class="swatch swatch-temp"></i> Temp (°C)</span>
+            <span><i class="swatch swatch-fan"></i> Fan PWM (%)</span>
+            <span><i class="swatch swatch-aqi"></i> Air Quality (ppm/20)</span>
+            <span><i class="swatch swatch-save"></i> Energy Saved (%)</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Simulator Panel -->
+    <section id="simulatorSection" class="card sim-card">
+      <div class="card-head">
+        <div>
+          <h2>Interactive Classroom Simulator (Live Web Demo)</h2>
+          <p class="muted">Test all EcoClass automation rules anywhere — mirrors the exact Raspberry Pi 4 Python engine.</p>
+        </div>
+        <button id="btnInjectGlitch" class="btn btn-warn">Inject 1-Tick PIR Glitch (Test Debounce)</button>
+      </div>
+
+      <div class="scenario-bar" id="scenarioButtons"></div>
+
+      <div class="sim-grid">
+        <div class="sim-control">
+          <label class="switch-label big">
+            <input type="checkbox" id="simPir" />
+            <span>PIR Motion Sensor (HC-SR501)</span>
+          </label>
+          <small class="muted">Hold ON for 3 readings (~3s) to confirm presence.</small>
+        </div>
+
+        <div class="sim-control">
+          <label class="switch-label big">
+            <input type="checkbox" id="simDaylight" checked />
+            <span>LDR Sufficient Daylight</span>
+          </label>
+          <small class="muted">When ON, classroom lights stay OFF to save power.</small>
+        </div>
+
+        <div class="sim-control">
+          <label>DHT Temperature: <strong id="simTempVal">26.0°C</strong></label>
+          <input type="range" id="simTemp" min="18" max="40" step="0.5" value="26" />
+          <small class="muted">Fan: &lt;24°C=0% | 24°C=40% | 27°C=70% | 30°C=100%</small>
+        </div>
+
+        <div class="sim-control">
+          <label>MQ-135 Air Quality: <strong id="simAqiVal">480 ppm</strong></label>
+          <input type="range" id="simAqi" min="380" max="2000" step="20" value="480" />
+          <small class="muted">&ge;1000 ppm triggers Exhaust Fan (ADS1115 + 10k/20k divider).</small>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings + Event Log Row -->
+    <section class="grid-2">
+      <!-- Automation Thresholds & Calibration -->
+      <article class="card">
+        <div class="card-head">
+          <h2>Thresholds, Timeout &amp; Calibration</h2>
+          <button id="btnSaveSettings" class="btn btn-primary">Apply Settings</button>
+        </div>
+        <div class="settings-grid">
+          <div class="field">
+            <label>Auto-Shutdown Timeout (sec)</label>
+            <div class="quick-row">
+              <input type="number" id="setTimeout" min="5" max="3600" value="15" />
+              <button class="chip-btn" data-timeout="15">15s Demo</button>
+              <button class="chip-btn" data-timeout="60">1m</button>
+              <button class="chip-btn" data-timeout="600">10m Default</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>PIR Debounce Readings</label>
+            <input type="number" id="setDebounce" min="1" max="10" value="3" />
+          </div>
+          <div class="field">
+            <label>Fan Low / Med / High (°C)</label>
+            <div class="triple-input">
+              <input type="number" id="setTempLow" step="0.5" value="24" title="Low (40%)" />
+              <input type="number" id="setTempMed" step="0.5" value="27" title="Med (70%)" />
+              <input type="number" id="setTempHigh" step="0.5" value="30" title="High (100%)" />
+            </div>
+          </div>
+          <div class="field">
+            <label>Exhaust Temp (°C) &amp; AQI (ppm)</label>
+            <div class="double-input">
+              <input type="number" id="setExhaustTemp" step="0.5" value="30" title="Exhaust Temp °C" />
+              <input type="number" id="setExhaustAqi" step="50" value="1000" title="Exhaust AQI ppm" />
+            </div>
+          </div>
+          <div class="field full">
+            <label>DHT Calibration Offset (°C) — Match Reference Thermometer</label>
+            <input type="number" id="setCalOffset" step="0.1" min="-10" max="10" value="0.0" />
+          </div>
+        </div>
+      </article>
+
+      <!-- Live Event Log -->
+      <article class="card">
+        <div class="card-head">
+          <h2>System Event &amp; Audit Log (Auto-Saved)</h2>
+          <button id="btnClearLogs" class="btn-link">Clear Logs</button>
+        </div>
+        <div id="eventLog" class="event-log">
+          <div class="event-item">EcoClass automation engine initialized.</div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Pinout Quick Reference -->
+    <section class="card">
+      <div class="card-head">
+        <h2>Raspberry Pi 4 GPIO &amp; Wiring Quick Reference</h2>
+        <span class="muted">BCM Pin Numbering — Matches EcoClass Hardware Equipment List</span>
+      </div>
+      <div class="pinout-grid">
+        <div><strong>GPIO 17</strong> — PIR Sensor (HC-SR501) OUT</div>
+        <div><strong>GPIO 27</strong> — LDR Digital Module DO</div>
+        <div><strong>GPIO 4</strong> — DHT11 / DHT22 Data (+10k pull-up)</div>
+        <div><strong>GPIO 2 / 3</strong> — ADS1115 I2C SDA/SCL (MQ-135 via 10k/20k divider)</div>
+        <div><strong>GPIO 22</strong> — Teacher Emergency Push Button (to GND)</div>
+        <div><strong>GPIO 23</strong> — 4-Ch Relay CH1 (Classroom Light)</div>
+        <div><strong>GPIO 24</strong> — 4-Ch Relay CH2 (DC Exhaust Fan)</div>
+        <div><strong>GPIO 18</strong> — PWM Motor/Fan Driver (Main DC Fan)</div>
+        <div><strong>GPIO 26</strong> — Emergency Buzzer Alarm</div>
+        <div><strong>GPIO 16</strong> — Emergency Red LED (+220Ω resistor)</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[Unit]
+Description=EcoClass: Smart Energy Saver (Raspberry Pi 4 IoT Classroom Automation)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/ecoclass
+ExecStart=/home/pi/ecoclass/.venv/bin/python /home/pi/ecoclass/run.py --mode pi --host 0.0.0.0 --port 5000
+Restart=on-failure
+RestartSec=5
+Environment=ECOCLASS_DHT_TYPE=DHT22
+
+[Install]
+WantedBy=multi-user.target

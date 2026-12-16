@@ -1,0 +1,6 @@
+-r requirements.txt
+# Raspberry Pi 4 Hardware Libraries (install on Raspberry Pi OS only)
+rpi-lgpio>=0.4
+adafruit-blinka>=8.40.0
+adafruit-circuitpython-dht>=4.0.0
+adafruit-circuitpython-ads1x15>=2.2.23
